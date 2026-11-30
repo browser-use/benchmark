@@ -15,7 +15,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-laminar = ["lmnr==0.7.56"]
+laminar = ["lmnr==0.7.62"]
 
 [build-system]
 requires = ["hatchling"]
