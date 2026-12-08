@@ -54,10 +54,11 @@ The primary descriptive metric is **confirmed access / all scheduled attempts**.
 | Browserbase, standard | Managed US proxy, native solver; standard and Verified are distinct modes |
 | Kernel | Headful stealth mode, managed static ISP proxy and native solver |
 | Anchor | Residential proxy, extra stealth and native solver |
-| Anchor Mac | Mac hardware session, US proxy and native solver |
 | Hyperbrowser | Stealth, managed proxy and native solver |
 | Steel | Managed proxy and native solver |
 | Browserless | Stealth endpoint, US residential proxy, explicit native solver, 300-second session lifetime |
+
+`--browser anchor-mac` (Anchor on Mac hardware, US proxy and native solver) can also be run, but it is not one of the measured configurations above: it has no published results and is not part of the platform snapshot.
 
 These are complete product configurations. Browser versions, proxy exits, network infrastructure and solver implementations differ. They do not isolate fingerprinting, and native provider defaults are not equivalent to identical proxy IPs. Requested settings are recorded; a successful session creation does not independently prove that every requested feature was active. Browserbase Verified requires an Enterprise plan according to the live API and is never silently substituted with standard mode.
 
