@@ -108,6 +108,13 @@ def provider_spec(mode: str, options: dict) -> tuple[str, dict, dict]:
         return "https://api.onkernel.com/browsers", {
             "Authorization": "Bearer " + os.environ["ONKERNEL_API_KEY"]
         }, {"stealth": True, "headless": False, "timeout_seconds": 300, "viewport": viewport}
+    if mode == "anchor" and options.get("hardware") == "mac":
+        return "https://api.anchorbrowser.io/v1/sessions", {
+            "anchor-api-key": os.environ["ANCHORBROWSER_API_KEY"]
+        }, {
+            "session": {"hardware": "mac", "proxy": {"active": True, "country_code": "us"}},
+            "browser": {"captcha_solver": {"active": True}},
+        }
     if mode == "anchor":
         return "https://api.anchorbrowser.io/v1/sessions", {
             "anchor-api-key": os.environ["ANCHORBROWSER_API_KEY"]
@@ -147,6 +154,9 @@ def acquire_provider(mode: str, options: dict) -> tuple[str, dict, tuple | None]
         cleanup = ("POST", url + "/" + sid, headers, {"status": "REQUEST_RELEASE"})
     elif mode == "kernel":
         sid, cdp = data["session_id"], data["cdp_ws_url"]
+        cleanup = ("DELETE", url + "/" + sid, headers)
+    elif mode == "anchor" and options.get("hardware") == "mac":
+        sid, cdp = data["data"]["id"], data["data"]["cdp_url"]
         cleanup = ("DELETE", url + "/" + sid, headers)
     elif mode == "anchor":
         sid = data["data"]["id"]
@@ -220,7 +230,8 @@ async def probe(task: dict, options: dict, workspace: Path) -> dict:
     from playwright.async_api import async_playwright
 
     allowed = {
-        "browser", "observation_seconds", "proxy_country_code", "solve_captchas", "headless", "proxy", "verified"
+        "browser", "observation_seconds", "proxy_country_code", "solve_captchas", "headless", "proxy", "verified",
+        "hardware",
     }
     unknown = set(options) - allowed
     if unknown:
@@ -230,6 +241,8 @@ async def probe(task: dict, options: dict, workspace: Path) -> dict:
         raise ValueError("unsupported browser")
     if "verified" in options and (mode != "browserbase" or not isinstance(options["verified"], bool)):
         raise ValueError("verified is a Browserbase boolean option")
+    if "hardware" in options and (mode != "anchor" or options["hardware"] != "mac"):
+        raise ValueError("hardware is an Anchor option and must be mac")
     if mode != "local" and ("headless" in options or "proxy" in options):
         raise ValueError("headless and proxy options are only supported for the local browser")
     duration = int(options.get("observation_seconds", 45))

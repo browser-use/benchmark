@@ -38,6 +38,7 @@ BROWSERS = {
     "browserbase-verified": {"browser": "browserbase", "verified": True},
     "kernel": {"browser": "kernel"},
     "anchor": {"browser": "anchor"},
+    "anchor-mac": {"browser": "anchor", "hardware": "mac"},
     "hyperbrowser": {"browser": "hyperbrowser"},
     "steel": {"browser": "steel"},
     "browserless": {"browser": "browserless", "solve_captchas": True},

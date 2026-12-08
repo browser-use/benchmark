@@ -54,6 +54,7 @@ The primary descriptive metric is **confirmed access / all scheduled attempts**.
 | Browserbase, standard | Managed US proxy, native solver; standard and Verified are distinct modes |
 | Kernel | Headful stealth mode, managed static ISP proxy and native solver |
 | Anchor | Residential proxy, extra stealth and native solver |
+| Anchor Mac | Mac hardware session, US proxy and native solver |
 | Hyperbrowser | Stealth, managed proxy and native solver |
 | Steel | Managed proxy and native solver |
 | Browserless | Stealth endpoint, US residential proxy, explicit native solver, 300-second session lifetime |
