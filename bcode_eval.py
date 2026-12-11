@@ -239,4 +239,6 @@ async def main(args):
     finally:
         client = getattr(judge, "client", None)
         if client is not None:
-            await client.close()
+            result = client.close()
+            if result is not None:
+                await result

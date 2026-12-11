@@ -134,8 +134,8 @@ browser flag. This still uses BrowserCode and the same V2 judge:
 uv run python run_eval.py --browser local_headless
 ```
 
-The local path needs only `OPENAI_API_KEY`. It starts a fresh browser profile per
-task and closes its Chrome process afterward. `--browser local_headful` shows the
+The default models with local Chrome need only `OPENAI_API_KEY`. The runner starts a
+fresh browser profile per task and closes its Chrome process afterward. `--browser local_headful` shows the
 browser on a machine with a display. Use `--chrome-bin /path/to/chrome` if Chrome
 is not detected.
 
@@ -191,6 +191,37 @@ existing paths. To explicitly run the Python Agent against V2, use
 `--executor browser-use`; that path retains its existing browser and `--max-steps`
 options. The older `eval.yaml` workflow is also retained for the historical V1
 batch/orchestrator path.
+
+### Using GPT through Amazon Bedrock
+
+The V2 BrowserCode executor and findings judge can use Amazon Bedrock with a
+workload role or temporary AWS credentials. Give the benchmark process an IAM
+identity scoped to model inference. BrowserCode's tools run under that identity.
+For a local browser, the following configuration uses GPT-6 Luna and GPT-5.6
+Luna with `xhigh` reasoning. Install BrowserCode 0.1.20 and Chrome as above.
+
+```bash
+uv sync --frozen --python 3.12 --extra bedrock
+export AWS_REGION=us-east-1
+uv run --extra bedrock python run_eval.py \
+  --browser local_headless --no-fetch-use --parallel 1 --task-ids bu2-166 \
+  --model amazon-bedrock/openai.gpt-6-luna --agent-reasoning xhigh \
+  --judge-model amazon-bedrock/us.openai.gpt-5.6-luna --judge-reasoning xhigh
+```
+
+BrowserCode uses the bare GPT model ID with Bedrock Mantle's Responses API.
+The judge uses the regional inference profile with Bedrock Runtime Converse,
+including its native structured-output schema. Check that both model APIs
+are available in the selected AWS region. Add `--check` to validate the
+executor binary, model catalog and configuration before starting a task.
+Actual inference also requires IAM permission to call each model.
+
+The executor uses a fresh home directory. To use a named `AWS_PROFILE`, set
+`AWS_CONFIG_FILE` or `AWS_SHARED_CREDENTIALS_FILE` to an absolute path with the
+intended profile, or supply temporary AWS credentials to the benchmark process.
+The Bedrock judge accepts up to 20 images per request and records how many
+screenshots and deliverables it used. Keep the executor, judge, evidence
+settings and model IDs consistent when comparing runs.
 
 ### Running the default evaluation on GitHub Actions
 

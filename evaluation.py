@@ -18,6 +18,7 @@ from browser_use.llm.messages import (
 )
 from cryptography.fernet import Fernet
 
+from bedrock_judge import BEDROCK_PREFIX, BedrockFindingsJudge
 from findings_judge import (
     FILES_MAX_CHARS,
     FINAL_RESULT_MAX_CHARS,
@@ -90,14 +91,21 @@ def load_tasks(benchmark: str = DEFAULT_BENCHMARK) -> list[dict]:
     return normalized
 
 
-def create_judge(benchmark=DEFAULT_BENCHMARK, model=None, reasoning_effort="xhigh"):
+def create_judge(benchmark=DEFAULT_BENCHMARK, model=None, reasoning_effort=None):
+    if model and model.startswith(BEDROCK_PREFIX):
+        model_id = model.removeprefix(BEDROCK_PREFIX)
+        if benchmark != DEFAULT_BENCHMARK or not model_id:
+            raise ValueError("Use amazon-bedrock/<model-id> with the V2 findings judge")
+        if reasoning_effort == "minimal":
+            raise ValueError("Bedrock effort must be none, low, medium, high or xhigh")
+        return BedrockFindingsJudge(model_id, reasoning_effort or "xhigh")
     if benchmark == DEFAULT_BENCHMARK:
         if not os.getenv("OPENAI_API_KEY"):
             raise ValueError("OPENAI_API_KEY is required for the V2 findings judge")
         return ChatOpenAI(
             model=model or FINDINGS_MODEL,
             api_key=os.environ["OPENAI_API_KEY"],
-            reasoning_effort=reasoning_effort,
+            reasoning_effort=reasoning_effort or "xhigh",
             # The pinned SDK otherwise defaults to 4096, including reasoning.
             max_completion_tokens=32768,
             temperature=None,
@@ -127,12 +135,16 @@ def judge_config(benchmark: str, llm) -> dict:
             Path(__file__).read_bytes()
         ).hexdigest(),
         "model": llm.model,
+        **({
+            "provider": "amazon-bedrock",
+            "provider_source_sha256": hashlib.sha256(Path(__file__).with_name("bedrock_judge.py").read_bytes()).hexdigest(),
+        } if isinstance(llm, BedrockFindingsJudge) else {}),
         "endpoint_host": endpoint_host,
         "reasoning_effort": getattr(llm, "reasoning_effort", None)
         if findings
         else None,
         "max_completion_tokens": getattr(llm, "max_completion_tokens", None),
-        "max_images": MAX_IMAGES if findings else 10,
+        "max_images": getattr(llm, "max_images", MAX_IMAGES) if findings else 10,
         "max_screenshot_bytes": MAX_SCREENSHOT_BYTES if findings else None,
         "image_selection": "chronological_adjacent_dedupe_resize" if findings else "last_unique",
         "screenshot_timing": "before_action",
@@ -204,8 +216,13 @@ async def judge_trace(
     """Judge once against the full rubric; calculate weighted scores in code."""
     if benchmark == DEFAULT_BENCHMARK:
         validate_findings_task(task)
+        max_screenshots = MAX_IMAGES
+        if isinstance(llm, BedrockFindingsJudge):
+            max_screenshots = llm.max_images - len(trace.get("output_images", []))
+            if max_screenshots < 0:
+                raise ValueError("Image deliverables exceed the Bedrock judge's image limit")
         selected_images, image_metadata = await asyncio.to_thread(
-            prepare_screenshots, trace["screenshots_b64"], MAX_IMAGES, MAX_SCREENSHOT_BYTES
+            prepare_screenshots, trace["screenshots_b64"], max_screenshots, MAX_SCREENSHOT_BYTES
         )
         images = [
             ContentPartImageParam(
@@ -280,9 +297,8 @@ async def judge_trace(
                 }
             )
         )
-    if benchmark == DEFAULT_BENCHMARK and getattr(
-        response, "stop_reason", None
-    ) not in (None, "stop"):
+    allowed_stops = ("end_turn",) if isinstance(llm, BedrockFindingsJudge) else (None, "stop")
+    if benchmark == DEFAULT_BENCHMARK and getattr(response, "stop_reason", None) not in allowed_stops:
         raise ValueError(f"Judge did not finish: {response.stop_reason}")
     judgement = schema.model_validate(response.completion)
     if benchmark == DEFAULT_BENCHMARK:

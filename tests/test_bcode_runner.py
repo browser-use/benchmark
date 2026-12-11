@@ -111,6 +111,70 @@ class ConfigurationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Conflicting"):
             resolve_model("openai/gpt-6-luna@low", "high")
 
+    def test_bedrock_environment_scopes_aws_sources_to_the_executor(self):
+        model = "amazon-bedrock/us.amazon.nova-2-lite-v1:0"
+        self.assertEqual(resolve_model(model + "@low"), (model, "low"))
+        for model_id in ("openai.gpt-6-luna", "openai.gpt-5.6-luna"):
+            self.assertEqual(
+                resolve_model("amazon-bedrock/" + model_id + "@xhigh"),
+                ("amazon-bedrock/" + model_id, "xhigh"),
+            )
+        with tempfile.TemporaryDirectory() as temp:
+            state = Path(temp) / "state"
+            with patch.dict(
+                os.environ,
+                {
+                    "HOME": "/operator-home",
+                    "AWS_DEFAULT_REGION": "us-west-2",
+                    "AWS_ACCESS_KEY_ID": "temporary-id",
+                    "AWS_SECRET_ACCESS_KEY": "test-secret",
+                    "AWS_SESSION_TOKEN": "test-token",
+                    "OPENAI_API_KEY": "judge-only",
+                },
+                clear=True,
+            ):
+                env = bcode_runner.agent_env(model, "low", state, fetch_use=False)
+                self.assertEqual(Path(env["HOME"]), state.resolve() / "home")
+                self.assertEqual(env["AWS_SESSION_TOKEN"], "test-token")
+                self.assertEqual(env["AWS_REGION"], "us-west-2")
+                self.assertNotIn("OPENAI_API_KEY", env)
+                self.assertNotIn("AWS_PROFILE", env)
+                self.assertNotIn("test-secret", env["OPENCODE_CONFIG_CONTENT"])
+                ordinary = bcode_runner.agent_env("openai/gpt-6-luna", "low", state)
+                self.assertNotIn("AWS_ACCESS_KEY_ID", ordinary)
+                self.assertEqual(ordinary["HOME"], "/operator-home")
+
+    def test_bedrock_iam_roles_and_named_profiles(self):
+        model = "amazon-bedrock/us.amazon.nova-2-lite-v1:0"
+        with tempfile.TemporaryDirectory() as temp:
+            state = Path(temp) / "state"
+            for key, value in (
+                ("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI", "/v2/credentials/test"),
+                ("AWS_WEB_IDENTITY_TOKEN_FILE", str(Path(temp).resolve() / "token")),
+                ("AWS_BEARER_TOKEN_BEDROCK", "temporary-bedrock-token"),
+            ):
+                with (
+                    self.subTest(key=key),
+                    patch.dict(os.environ, {key: value}, clear=True),
+                ):
+                    env = bcode_runner.agent_env(model, "low", state)
+                    self.assertEqual(env[key], value)
+                    self.assertNotIn("AWS_PROFILE", env)
+            with patch.dict(os.environ, {}, clear=True):
+                self.assertEqual(
+                    bcode_runner.agent_env(model, "low", state)["AWS_PROFILE"],
+                    "default",
+                )
+            with patch.dict(os.environ, {"AWS_PROFILE": "benchmark"}, clear=True):
+                with self.assertRaisesRegex(ValueError, "AWS_CONFIG_FILE"):
+                    bcode_runner.agent_env(model, "low", state)
+                os.environ["AWS_CONFIG_FILE"] = "test-profile.conf"
+                env = bcode_runner.agent_env(model, "low", state)
+                self.assertEqual(env["AWS_PROFILE"], "benchmark")
+                self.assertEqual(
+                    Path(env["AWS_CONFIG_FILE"]), Path("test-profile.conf").resolve()
+                )
+
     def test_sharding_is_contiguous_and_covers_all_tasks(self):
         tasks = [{"task_id": f"bu2-{i:03d}"} for i in range(1, 201)]
         shards = [run_eval.select_shard(tasks, i, 20) for i in range(20)]

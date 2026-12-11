@@ -315,13 +315,13 @@ def parse_args(argv=None):
     )
     parser.add_argument(
         "--judge-model",
-        help="Override judge model (default: gpt-5.6-luna for V2; gemini-2.5-flash for V1)",
+        help="V2 judge: gpt-5.6-luna (default) or amazon-bedrock/<model-id>. V1 default: gemini-2.5-flash",
     )
     parser.add_argument(
         "--judge-reasoning",
         default="xhigh",
         choices=["none", "minimal", "low", "medium", "high", "xhigh"],
-        help="Reasoning effort for the V2 OpenAI judge",
+        help="V2 judge reasoning effort (default: xhigh; use none to omit the Bedrock effort parameter)",
     )
     parser.add_argument(
         "--model",

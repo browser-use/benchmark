@@ -10,12 +10,13 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
 from browser_use.filesystem.file_system import FileSystem
 from browser_use.llm.messages import ContentPartImageParam
 
+from bedrock_judge import BedrockFindingsJudge
 import run_batch
 import run_eval
 from evaluation import (
@@ -23,6 +24,7 @@ from evaluation import (
     FINAL_RESULT_MAX_CHARS,
     TRAJECTORY_MAX_CHARS,
     create_judge,
+    judge_config,
     judge_trace,
     load_tasks,
     select_screenshots,
@@ -137,6 +139,68 @@ class DatasetTests(unittest.TestCase):
 
 
 class JudgeTests(unittest.IsolatedAsyncioTestCase):
+    async def test_bedrock_preserves_schema_images_and_weighted_score(self):
+        session = MagicMock()
+        session.region_name = "us-east-1"
+        client = session.client.return_value
+        client.meta.endpoint_url = "https://bedrock-runtime.us-east-1.amazonaws.com"
+        client.converse.return_value = {
+            "stopReason": "end_turn",
+            "output": {"message": {"content": [{"text": json.dumps(findings())}]}},
+        }
+        boto3 = SimpleNamespace(Session=MagicMock(return_value=session))
+        with (
+            patch.dict("sys.modules", {"boto3": boto3, "botocore.config": SimpleNamespace(Config=MagicMock())}),
+            patch.dict(os.environ, {"AWS_REGION": "us-east-1"}, clear=True),
+        ):
+            model = "us.openai.gpt-5.6-luna"
+            args = parse_args(["--judge-model", f"amazon-bedrock/{model}"])
+            llm = create_judge(model=args.judge_model, reasoning_effort=args.judge_reasoning)
+        info = judge_config("BU_Bench_V2", llm)
+        self.assertEqual(info["provider"], "amazon-bedrock")
+        self.assertEqual(info["endpoint_host"], "bedrock-runtime.us-east-1.amazonaws.com")
+        self.assertEqual(info["max_images"], 20)
+        self.assertEqual(info["reasoning_effort"], "xhigh")
+        images = [png(index) for index in range(24)]
+        data = {
+            **trace(),
+            "screenshots_b64": images,
+            "screenshot_steps": list(range(len(images))),
+            "output_images": [{"name": "report.png", "mime": "image/png", "data": png(255)}],
+        }
+        result = await judge_trace(task(), data, llm)
+        self.assertEqual(result["score"], 0.7)
+        self.assertEqual(result["screenshot_evidence"]["selected_count"], 19)
+        request = client.converse.call_args.kwargs
+        self.assertEqual(request["modelId"], model)
+        self.assertEqual(request["outputConfig"]["effort"], "xhigh")
+        schema = json.loads(request["outputConfig"]["textFormat"]["structure"]["jsonSchema"]["schema"])
+        self.assertEqual(schema["properties"]["findings"]["items"]["properties"]["item"]["enum"], ["A1", "A2"])
+        parts = request["messages"][-1]["content"]
+        self.assertEqual(sum("image" in part for part in parts), 20)
+        self.assertEqual(parts[-1]["image"]["source"]["bytes"], base64.b64decode(png(255)))
+
+    async def test_bedrock_rejects_incomplete_judgment(self):
+        llm = object.__new__(BedrockFindingsJudge)
+        llm.model = "test"
+        llm.reasoning_effort = "none"
+        llm.client = MagicMock()
+        llm.client.converse.return_value = {
+            "stopReason": "max_tokens",
+            "output": {"message": {"content": [{"text": json.dumps(findings())}]}},
+        }
+        with self.assertRaisesRegex(ValueError, "max_tokens"):
+            await judge_trace(task(), trace(), llm)
+        self.assertNotIn("effort", llm.client.converse.call_args.kwargs["outputConfig"])
+
+    def test_bedrock_judge_rejects_other_benchmarks_and_unsupported_effort(self):
+        for args in [
+            {"benchmark": "BU_Bench_V1", "model": "amazon-bedrock/test"},
+            {"model": "amazon-bedrock/"}, {"model": "amazon-bedrock/test", "reasoning_effort": "minimal"},
+        ]:
+            with self.subTest(args=args), self.assertRaises(ValueError):
+                create_judge(**args)
+
     async def test_full_rubric_images_files_and_partial_weighted_score(self):
         llm = judge()
         result = await judge_trace(task(), trace(), llm)

@@ -25,6 +25,7 @@ PROVIDER_KEYS = {
     "anthropic": "ANTHROPIC_API_KEY",
     "google": "GOOGLE_GENERATIVE_AI_API_KEY",
     "xai": "XAI_API_KEY",
+    "amazon-bedrock": None,  # BrowserCode uses the AWS SDK credential chain.
 }
 EFFORTS = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
 PRE_PROMPT = """You are a coding agent with browser access working autonomously to complete a task.
@@ -67,6 +68,10 @@ def provider_config(model, effort):
         }
     elif provider == "openrouter":
         variant = {"reasoning": {"effort": effort}}
+    elif provider == "amazon-bedrock":
+        # BrowserCode also generates session titles. Keep auxiliary inference
+        # within the model selected for this benchmark and its IAM grant.
+        return {"experimental": {"fetch_use": True}, "small_model": model}
     else:
         # Other providers use their catalog's variants; preflight checks presence.
         return {"experimental": {"fetch_use": True}}
@@ -97,8 +102,62 @@ def agent_env(model, effort, state_dir, catalog_path=None, *, fetch_use=True):
         if key in os.environ
     }
     for key in (PROVIDER_KEYS[provider], "BROWSER_USE_API_KEY"):
-        if os.environ.get(key):
+        if key and os.environ.get(key):
             env[key] = os.environ[key]
+    if provider == "amazon-bedrock":
+        # Native tools run under the executor identity. Give each task a fresh
+        # home; only an explicitly selected AWS credential file crosses into it.
+        home = state_dir.resolve() / "home"
+        home.mkdir(mode=0o700, parents=True, exist_ok=True)
+        env["HOME"] = str(home)
+        for key in (
+            "AWS_REGION",
+            "AWS_ACCESS_KEY_ID",
+            "AWS_SECRET_ACCESS_KEY",
+            "AWS_SESSION_TOKEN",
+            "AWS_BEARER_TOKEN_BEDROCK",
+            "AWS_ROLE_ARN",
+            "AWS_ROLE_SESSION_NAME",
+            "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI",
+            "AWS_CONTAINER_CREDENTIALS_FULL_URI",
+            "AWS_CONTAINER_AUTHORIZATION_TOKEN",
+            "AWS_EC2_METADATA_DISABLED",
+        ):
+            if value := os.environ.get(key):
+                env[key] = value
+        for key in (
+            "AWS_WEB_IDENTITY_TOKEN_FILE",
+            "AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE",
+            "AWS_SHARED_CREDENTIALS_FILE",
+            "AWS_CONFIG_FILE",
+        ):
+            if value := os.environ.get(key):
+                env[key] = str(Path(value).expanduser().resolve())
+        if "AWS_REGION" not in env and os.environ.get("AWS_DEFAULT_REGION"):
+            env["AWS_REGION"] = os.environ["AWS_DEFAULT_REGION"]
+        profile = os.environ.get("AWS_PROFILE") or os.environ.get("AWS_DEFAULT_PROFILE")
+        if profile:
+            if not (
+                env.get("AWS_CONFIG_FILE") or env.get("AWS_SHARED_CREDENTIALS_FILE")
+            ):
+                raise ValueError(
+                    "A named AWS profile needs AWS_CONFIG_FILE or "
+                    "AWS_SHARED_CREDENTIALS_FILE in BrowserCode's isolated home"
+                )
+            env["AWS_PROFILE"] = profile
+        elif not any(
+            env.get(key)
+            for key in (
+                "AWS_ACCESS_KEY_ID",
+                "AWS_BEARER_TOKEN_BEDROCK",
+                "AWS_WEB_IDENTITY_TOKEN_FILE",
+                "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI",
+                "AWS_CONTAINER_CREDENTIALS_FULL_URI",
+            )
+        ):
+            # bcode 0.1.20 loads its Bedrock SDK only when an auth source is
+            # selected. With an empty home, the default chain can reach IMDS.
+            env["AWS_PROFILE"] = "default"
     # No inherited judge-only key, benchmark config, external plugins or agent sessions.
     env.update(
         DO_NOT_TRACK="1",
@@ -137,7 +196,8 @@ async def preflight(
     binary = Path(binary).expanduser().resolve()
     if not binary.is_file() or not os.access(binary, os.X_OK):
         raise ValueError(f"BrowserCode is not installed at {binary}; see README setup")
-    required = [PROVIDER_KEYS[model.split("/", 1)[0]]]
+    provider, model_id = model.split("/", 1)
+    required = [PROVIDER_KEYS[provider]] if PROVIDER_KEYS[provider] else []
     if browser == "browser-use-cloud" or fetch_use:
         required.append("BROWSER_USE_API_KEY")
     for key in required:
@@ -156,7 +216,6 @@ async def preflight(
     finally:
         if catalog_client is None:
             await client.aclose()
-    provider, model_id = model.split("/", 1)
     if model_id not in catalog_data.get(provider, {}).get("models", {}):
         raise ValueError(f"The public model catalog does not contain {model}")
     catalog_path.write_text(json.dumps({provider: catalog_data[provider]}))

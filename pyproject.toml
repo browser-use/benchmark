@@ -15,6 +15,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+bedrock = ["boto3>=1.44.23,<2"]
 laminar = ["lmnr==0.7.62"]
 
 [build-system]
