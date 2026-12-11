@@ -95,8 +95,22 @@ jobs:
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
       - run: uv sync --frozen --python 3.12 --extra laminar
       - name: Install BrowserCode
+        # Same artifact https://bcode.sh/install --version 0.1.20 picks on linux x64,
+        # pinned by sha256 (matches the GitHub release asset digest).
+        env:
+          BCODE_VERSION: 0.1.20
+          BCODE_SHA256: af259261fb0562fc23c9996c2d7a627ca0d657c91ca1721427947d3427734b68
         run: |
-          curl -fsSL https://bcode.sh/install | bash -s -- --version 0.1.20 --no-modify-path
+          test "$(uname -m)" = x86_64
+          tmp="$(mktemp -d)"
+          curl -fsSL -o "$tmp/bcode-linux-x64.tar.gz" \
+            "https://github.com/browser-use/browsercode/releases/download/v${BCODE_VERSION}/bcode-linux-x64.tar.gz"
+          echo "${BCODE_SHA256}  $tmp/bcode-linux-x64.tar.gz" | sha256sum -c -
+          mkdir -p "$HOME/.bcode/bin"
+          tar -xzf "$tmp/bcode-linux-x64.tar.gz" -C "$tmp" bcode
+          install -m 755 "$tmp/bcode" "$HOME/.bcode/bin/bcode"
+          rm -rf "$tmp"
+          echo "$HOME/.bcode/bin" >> "$GITHUB_PATH"
       - name: Execute and judge task
         env:
           TASK_ID: ${{ matrix.task_id }}
