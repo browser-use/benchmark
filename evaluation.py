@@ -35,7 +35,7 @@ from screenshot_evidence import prepare_screenshots
 DEFAULT_BENCHMARK = "BU_Bench_V2"
 BENCHMARKS = (DEFAULT_BENCHMARK, "BU_Bench_V1", "Stealth_Bench_V1")
 FINDINGS_MODEL = "gpt-5.6-luna"
-LEGACY_MODEL = "gemini-2.5-flash"
+LEGACY_MODEL = "gemini-3.5-flash-lite"
 MAX_IMAGES = 50
 # The judge request contains base64 screenshot strings. Keep the encoded
 # payload bounded as well as the image count so a long run cannot exceed the
