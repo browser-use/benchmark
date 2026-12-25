@@ -29,16 +29,19 @@ on:
         required: true
         type: string
 
+permissions:
+  contents: read
+
 jobs:
   run-batch:
     runs-on: ubuntu-latest
     timeout-minutes: 120
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v4
+        uses: astral-sh/setup-uv@38f3f104447c67c051c4a08e39b64a148898af3a # v4.2.0
         with:
           version: "latest"
 
@@ -55,18 +58,24 @@ jobs:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
           BROWSER_USE_API_KEY: ${{ secrets.BROWSER_USE_API_KEY }}
+          INPUT_MODEL: ${{ inputs.model }}
+          INPUT_START: ${{ inputs.start }}
+          INPUT_END: ${{ inputs.end }}
+          INPUT_PARALLEL: ${{ inputs.parallel }}
+          INPUT_TRACKING_ID: ${{ inputs.tracking_id }}
+          INPUT_RUN_START: ${{ inputs.run_start }}
         run: |
           uv run python run_batch.py \
-            --model "${{ inputs.model }}" \
-            --start ${{ inputs.start }} \
-            --end ${{ inputs.end }} \
-            --parallel ${{ inputs.parallel }} \
-            --tracking-id "${{ inputs.tracking_id }}" \
-            --run-start "${{ inputs.run_start }}" \
+            --model "$INPUT_MODEL" \
+            --start "$INPUT_START" \
+            --end "$INPUT_END" \
+            --parallel "$INPUT_PARALLEL" \
+            --tracking-id "$INPUT_TRACKING_ID" \
+            --run-start "$INPUT_RUN_START" \
             --output result.json
 
       - name: Upload result
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: batch-${{ inputs.tracking_id }}
           path: result.json
