@@ -157,8 +157,7 @@ Defaults:
 The executor receives only the task instruction. The findings judge receives the
 full rubric plus the saved trajectory, deliverables, and screenshots captured
 immediately after browser tool events. The judge and scoring policy are the V2
-implementation in this repository; this runner is separate from the new
-[evaluation platform](https://github.com/browser-use/new-eval-platform).
+implementation in this repository.
 
 Results and evidence are saved under `run_data/BU_Bench_V2_bcode_<timestamp>/`:
 
