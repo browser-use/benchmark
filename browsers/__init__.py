@@ -14,6 +14,7 @@ from browsers import (
     local_headless,
     onkernel,
     rebrowser,
+    serpbit,
     steel,
 )
 
@@ -27,6 +28,7 @@ PROVIDERS = [
     "local_headless",
     "onkernel",
     "rebrowser",
+    "serpbit",
     "steel",
 ]
 
@@ -41,6 +43,7 @@ BROWSERS = {
     "local_headless": local_headless,
     "onkernel": onkernel,
     "rebrowser": rebrowser,
+    "serpbit": serpbit,
     "steel": steel,
 }
 
