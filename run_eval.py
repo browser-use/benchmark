@@ -315,7 +315,7 @@ def parse_args(argv=None):
     )
     parser.add_argument(
         "--judge-model",
-        help="Override judge model (default: gpt-5.6-luna for V2; gemini-2.5-flash for V1)",
+        help="Override judge model (default: gpt-5.6-luna for V2; gemini-3.5-flash-lite for V1)",
     )
     parser.add_argument(
         "--judge-reasoning",
