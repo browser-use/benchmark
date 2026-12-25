@@ -2,7 +2,7 @@
 name = "browser-use-benchmark"
 version = "0.1.0"
 description = "Open source benchmark for browser-use"
-requires-python = ">=3.11"
+requires-python = ">=3.11.5"
 dependencies = [
     "browser-use==0.11.5",
     "certifi",
